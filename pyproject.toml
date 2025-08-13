@@ -1,0 +1,28 @@
+[project]
+name = "energy-analysis"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "requests==2.31.0",      # For API calls
+    "pandas==2.2.2",         # Data processing
+    "pyyaml==6.0.1",         # Config loading
+    "python-dotenv==1.0.1",  # Environment variables
+    "streamlit==1.38.0",     # Dashboard
+    "plotly==5.22.0",        # Interactive charts
+    "folium==0.17.0",        # Maps
+    "streamlit-folium==0.22.0",  # Streamlit map integration
+    "scipy==1.14.0",         # Regression/correlation
+    "pytest==8.3.2",         # Unit testing
+    "pytest-mock==3.14.0",   # Mocking for tests
+    "pluggy==1.6.0",         # Pytest dependency
+    "iniconfig==2.0.0",      # Pytest dependency
+]
+
+[tool.uv]
+index-strategy = "unsafe-best-match"
+
+[tool.pytest.ini_options]
+python_files = "tests/*.py"
+testpaths = ["tests"]
+addopts = "-v"
+pythonpath = [".", "src"]  # Add project root and src to Python path
