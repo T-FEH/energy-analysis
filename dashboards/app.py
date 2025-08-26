@@ -7,81 +7,120 @@ from datetime import datetime, timedelta
 import folium
 from streamlit_folium import st_folium
 from scipy.stats import linregress
+import logging
+
+# Configure logging
+logging.basicConfig(
+    filename="logs/dashboard.log",
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
+)
+logger = logging.getLogger(__name__)
 
 # Set page config
 st.set_page_config(layout="wide", page_title="Energy Analysis Dashboard")
 
+# City coordinates
+CITY_COORDS = {
+    "New York": (40.7128, -74.0060),
+    "Chicago": (41.8781, -87.6298),
+    "Houston": (29.7604, -95.3698),
+    "Phoenix": (33.4484, -112.0740),
+    "Seattle": (47.6062, -122.3321)
+}
+
 # Load data
 @st.cache_data
-def load_data():
+def load_data(date, data_type="daily"):
     processed_dir = Path("data/processed")
-    daily_noaa_files = list(processed_dir.glob("noaa_*_2023-08-12.csv"))
-    daily_eia_files = list(processed_dir.glob("eia_*_2023-08-12.csv"))
-    historical_noaa_files = list(processed_dir.glob("noaa_historical_*_2023-05-14_2023-08-12.csv"))
-    historical_eia_files = list(processed_dir.glob("eia_historical_*_2023-05-14_2023-08-12.csv"))
-    quality_files = list(processed_dir.glob("quality_report_*.csv"))
+    noaa_dfs = []
+    eia_dfs = []
     
-    daily_noaa = pd.concat([pd.read_csv(f) for f in daily_noaa_files], ignore_index=True) if daily_noaa_files else pd.DataFrame()
-    daily_eia = pd.concat([pd.read_csv(f) for f in daily_eia_files], ignore_index=True) if daily_eia_files else pd.DataFrame()
-    historical_noaa = pd.concat([pd.read_csv(f) for f in historical_noaa_files], ignore_index=True) if historical_noaa_files else pd.DataFrame()
-    historical_eia = pd.concat([pd.read_csv(f) for f in historical_eia_files], ignore_index=True) if historical_eia_files else pd.DataFrame()
-    quality_data = pd.concat([pd.read_csv(f) for f in quality_files], ignore_index=True) if quality_files else pd.DataFrame()
+    for city in CITY_COORDS.keys():
+        city_underscore = city.replace(" ", "_")
+        if data_type == "daily":
+            noaa_file = processed_dir / f"noaa_{city_underscore}_{date}.csv"
+            eia_file = processed_dir / f"eia_{city_underscore}_{date}.csv"
+            if noaa_file.exists():
+                noaa_df = pd.read_csv(noaa_file)
+                noaa_dfs.append(noaa_df)
+                logger.info(f"Loaded NOAA data for {city} on {date}: {noaa_file}")
+            else:
+                logger.warning(f"No NOAA data file found for {city} on {date}: {noaa_file}")
+            if eia_file.exists():
+                eia_df = pd.read_csv(eia_file)
+                eia_dfs.append(eia_df)
+                logger.info(f"Loaded EIA data for {city} on {date}: {eia_file}")
+            else:
+                logger.warning(f"No EIA data file found for {city} on {date}: {eia_file}")
+        else:  # historical
+            noaa_files = list(processed_dir.glob(f"noaa_historical_{city_underscore}_*.csv"))
+            eia_files = list(processed_dir.glob(f"eia_historical_{city_underscore}_*.csv"))
+            if noaa_files:
+                noaa_df = pd.read_csv(max(noaa_files, key=lambda x: x.stat().st_mtime))
+                noaa_df["date"] = pd.to_datetime(noaa_df["date"]).dt.strftime("%Y-%m-%d")
+                filtered_noaa = noaa_df[noaa_df["date"] == date]
+                if not filtered_noaa.empty:
+                    noaa_dfs.append(filtered_noaa)
+                    logger.info(f"Loaded historical NOAA data for {city} on {date}")
+                else:
+                    logger.warning(f"No historical NOAA data for {city} on {date}")
+            if eia_files:
+                eia_df = pd.read_csv(max(eia_files, key=lambda x: x.stat().st_mtime))
+                eia_df["date"] = pd.to_datetime(eia_df["date"]).dt.strftime("%Y-%m-%d")
+                filtered_eia = eia_df[eia_df["date"] == date]
+                if not filtered_eia.empty:
+                    eia_dfs.append(filtered_eia)
+                    logger.info(f"Loaded historical EIA data for {city} on {date}")
+                else:
+                    logger.warning(f"No historical EIA data for {city} on {date}")
     
-    return daily_noaa, daily_eia, historical_noaa, historical_eia, quality_data
+    noaa_df = pd.concat(noaa_dfs, ignore_index=True) if noaa_dfs else pd.DataFrame(columns=["city", "date", "TMAX", "TMIN"])
+    eia_df = pd.concat(eia_dfs, ignore_index=True) if eia_dfs else pd.DataFrame(columns=["city", "date", "demand"])
+    logger.info(f"Loaded data for {date} ({data_type}): NOAA rows={len(noaa_df)}, EIA rows={len(eia_df)}")
+    return noaa_df, eia_df
 
 # Sidebar
 st.sidebar.title("Filters")
-cities = ["New York", "Chicago", "Houston", "Phoenix", "Seattle"]
+cities = list(CITY_COORDS.keys())
 selected_cities = st.sidebar.multiselect("Select Cities", cities, default=cities)
-date_range = st.sidebar.date_input(
-    "Select Date Range",
-    value=(datetime(2023, 5, 14), datetime(2023, 8, 12)),
-    min_value=datetime(2023, 5, 14),
-    max_value=datetime(2023, 8, 12)
+default_date = datetime.now().date() - timedelta(days=1)  # Yesterday
+date_input = st.sidebar.date_input(
+    "Select Date",
+    value=default_date,
+    min_value=datetime(2025, 4, 2).date(),
+    max_value=datetime.now().date()
 )
+selected_date = date_input.strftime("%Y-%m-%d")
 
-# Load data
-daily_noaa, daily_eia, historical_noaa, historical_eia, quality_data = load_data()
-
-# Filter data
-if not historical_noaa.empty:
-    historical_noaa = historical_noaa[historical_noaa["city"].isin(selected_cities)]
-    historical_noaa["date"] = pd.to_datetime(historical_noaa["date"])
-    historical_noaa = historical_noaa[
-        (historical_noaa["date"] >= pd.to_datetime(date_range[0])) &
-        (historical_noaa["date"] <= pd.to_datetime(date_range[1]))
-    ]
-if not historical_eia.empty:
-    historical_eia = historical_eia[historical_eia["city"].isin(selected_cities)]
-    historical_eia["date"] = pd.to_datetime(historical_eia["date"])
-    historical_eia = historical_eia[
-        (historical_eia["date"] >= pd.to_datetime(date_range[0])) &
-        (historical_eia["date"] <= pd.to_datetime(date_range[1]))
-    ]
+# Load quality data
+quality_files = list(Path("data/processed").glob("quality_report_*.csv"))
+quality_data = pd.concat([pd.read_csv(f) for f in quality_files], ignore_index=True) if quality_files else pd.DataFrame(columns=["city", "date", "missing_values", "outliers", "freshness"])
+logger.info(f"Loaded {len(quality_files)} quality report files")
 
 # Visualization 1: Geographic Overview
 st.header("Geographic Overview")
 st.write(f"Last Updated: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
 
-if not daily_noaa.empty and not daily_eia.empty:
-    daily_noaa["lat"] = daily_noaa["city"].map({
-        "New York": 40.7128, "Chicago": 41.8781, "Houston": 29.7604,
-        "Phoenix": 33.4484, "Seattle": 47.6062
-    })
-    daily_noaa["lon"] = daily_noaa["city"].map({
-        "New York": -74.0060, "Chicago": -87.6298, "Houston": -95.3698,
-        "Phoenix": -112.0740, "Seattle": -122.3321
-    })
-    
-    # Load yesterday's EIA data
-    yesterday = (datetime.strptime("2023-08-12", "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
-    yesterday_files = list(Path("data/processed").glob(f"eia_*_{yesterday}.csv"))
-    yesterday_eia = pd.concat([pd.read_csv(f) for f in yesterday_files], ignore_index=True) if yesterday_files else pd.DataFrame()
-    
-    daily_merged = daily_noaa.merge(daily_eia, on=["city", "date"], how="left")
+noaa_df, eia_df = load_data(selected_date, "daily")
+if noaa_df.empty and eia_df.empty:
+    noaa_df, eia_df = load_data(selected_date, "historical")
+    if noaa_df.empty and eia_df.empty:
+        st.error(f"No data available for {selected_date}. Try another date.")
+        logger.error(f"No data (daily or historical) for {selected_date}")
+    else:
+        st.warning(f"No daily data for {selected_date}. Using historical data.")
+        logger.info(f"Using historical data for {selected_date}")
+
+if not noaa_df.empty or not eia_df.empty:
+    daily_merged = noaa_df.merge(eia_df, on=["city", "date"], how="outer")
     daily_merged["demand"] = daily_merged["demand"].fillna(0)
     
-    # Calculate % change
+    yesterday = (datetime.strptime(selected_date, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
+    _, yesterday_eia = load_data(yesterday, "daily")
+    if yesterday_eia.empty:
+        _, yesterday_eia = load_data(yesterday, "historical")
+    
     if not yesterday_eia.empty:
         daily_merged = daily_merged.merge(
             yesterday_eia[["city", "demand"]].rename(columns={"demand": "yesterday_demand"}),
@@ -94,29 +133,61 @@ if not daily_noaa.empty and not daily_eia.empty:
         ).round(2).replace([float("inf"), -float("inf")], 0)
     else:
         daily_merged["percent_change"] = 0
+        logger.warning(f"No yesterday data for {yesterday}")
     
-    max_demand = daily_merged["demand"].max()
-    daily_merged["color"] = daily_merged["demand"].apply(
-        lambda x: "red" if x > max_demand * 0.7 else "green"
-    )
+    demands = daily_merged["demand"].dropna()
+    low_threshold = demands.quantile(0.25) if not demands.empty else 0
+    high_threshold = demands.quantile(0.75) if not demands.empty else float("inf")
+    
+    def get_color(demand):
+        if pd.isna(demand) or demand == 0:
+            return "gray"
+        if demand >= high_threshold:
+            return "red"
+        elif demand <= low_threshold:
+            return "green"
+        return "yellow"
+    
+    daily_merged["color"] = daily_merged["demand"].apply(get_color)
     
     m = folium.Map(location=[39.8283, -98.5795], zoom_start=4)
     for _, row in daily_merged.iterrows():
-        folium.Marker(
-            location=[row["lat"], row["lon"]],
-            popup=f"{row['city']}<br>Temp: {row['TMAX']}°F<br>Energy: {row['demand']} MWh<br>% Change: {row['percent_change']}%",
-            icon=folium.Icon(color=row["color"])
-        ).add_to(m)
+        if row["city"] in selected_cities:
+            lat, lon = CITY_COORDS[row["city"]]
+            popup_text = (
+                f"<b>{row['city']}</b><br>"
+                f"Temp: {row['TMAX']:.1f}°F{' (N/A)' if pd.isna(row['TMAX']) else ''}<br>"
+                f"Energy: {row['demand']:.0f} MWh{' (N/A)' if pd.isna(row['demand']) else ''}<br>"
+                f"% Change: {row['percent_change']:.2f}%{' (N/A)' if pd.isna(row['percent_change']) else ''}"
+            )
+            folium.CircleMarker(
+                location=[lat, lon],
+                radius=10,
+                popup=popup_text,
+                color=row["color"],
+                fill=True,
+                fill_color=row["color"]
+            ).add_to(m)
+            logger.info(f"Added marker for {row['city']} on {selected_date}")
     
-    st_folium(m, width=700, height=500)
+    st_folium(m, width=725, height=500)
 else:
-    st.write("No daily data available.")
+    st.error("No data available for the selected date.")
+    logger.error(f"No data available for {selected_date}")
 
 # Visualization 2: Time Series Analysis
 st.header("Time Series Analysis")
 city_option = st.selectbox("Select City", ["All Cities"] + cities)
 
+historical_noaa_files = list(Path("data/processed").glob("noaa_historical_*.csv"))
+historical_eia_files = list(Path("data/processed").glob("eia_historical_*.csv"))
+historical_noaa = pd.concat([pd.read_csv(f) for f in historical_noaa_files], ignore_index=True) if historical_noaa_files else pd.DataFrame(columns=["city", "date", "TMAX", "TMIN"])
+historical_eia = pd.concat([pd.read_csv(f) for f in historical_eia_files], ignore_index=True) if historical_eia_files else pd.DataFrame(columns=["city", "date", "demand"])
+
 if not historical_noaa.empty:
+    historical_noaa["date"] = pd.to_datetime(historical_noaa["date"])
+    historical_noaa = historical_noaa[historical_noaa["city"].isin(selected_cities)]
+    
     fig = go.Figure()
     plot_noaa = historical_noaa if city_option == "All Cities" else historical_noaa[historical_noaa["city"] == city_option]
     
@@ -128,6 +199,8 @@ if not historical_noaa.empty:
     ))
     
     if not historical_eia.empty:
+        historical_eia["date"] = pd.to_datetime(historical_eia["date"])
+        historical_eia = historical_eia[historical_eia["city"].isin(selected_cities)]
         plot_eia = historical_eia if city_option == "All Cities" else historical_eia[historical_eia["city"] == city_option]
         fig.add_trace(go.Scatter(
             x=plot_eia["date"],
@@ -165,6 +238,7 @@ if not historical_noaa.empty:
     st.plotly_chart(fig, use_container_width=True)
 else:
     st.write("No historical data available.")
+    logger.warning("No historical NOAA data available")
 
 # Visualization 3: Correlation Analysis
 st.header("Correlation Analysis")
@@ -192,20 +266,28 @@ if not historical_noaa.empty and not historical_eia.empty:
     
     st.plotly_chart(fig, use_container_width=True)
 else:
-    st.write("Pending EIA data for correlation analysis.")
+    st.write("No data for correlation analysis.")
+    logger.warning("No data for correlation analysis")
 
 # Visualization 4: Usage Patterns Heatmap
 st.header("Usage Patterns Heatmap")
-if not historical_eia.empty:
+if not historical_eia.empty and not historical_noaa.empty:
     historical_eia["date"] = pd.to_datetime(historical_eia["date"])
-    historical_eia["day_of_week"] = historical_eia["date"].dt.day_name()
-    historical_eia["temp_range"] = pd.cut(
-        historical_noaa["TMAX"],
+    historical_eia["day_of_week"] = pd.Categorical(
+        historical_eia["date"].dt.day_name(),
+        categories=["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+        ordered=True
+    )
+    # Merge to align temperature and demand data
+    merged_data = historical_eia.merge(historical_noaa[["city", "date", "TMAX"]], on=["city", "date"], how="inner")
+    merged_data["temp_range"] = pd.cut(
+        merged_data["TMAX"],
         bins=[-float("inf"), 50, 60, 70, 80, 90, float("inf")],
-        labels=["<50°F", "50-60°F", "60-70°F", "70-80°F", "80-90°F", ">90°F"]
+        labels=["<50°F", "50-60°F", "60-70°F", "70-80°F", "80-90°F", ">90°F"],
+        include_lowest=True
     )
     
-    heatmap_data = historical_eia.groupby(["temp_range", "day_of_week"], observed=False)["demand"].mean().unstack()
+    heatmap_data = merged_data.groupby(["temp_range", "day_of_week"], observed=True)["demand"].mean().unstack()
     fig = px.imshow(
         heatmap_data,
         labels=dict(x="Day of Week", y="Temperature Range", color="Energy Demand (MWh)"),
@@ -215,13 +297,26 @@ if not historical_eia.empty:
     fig.update_traces(text=heatmap_data.values.round(0), texttemplate="%{text}")
     st.plotly_chart(fig, use_container_width=True)
 else:
-    st.write("Pending EIA data for heatmap.")
+    st.write("No data for heatmap.")
+    logger.warning("No data for heatmap")
 
 # Visualization 5: Data Quality Metrics
 st.header("Data Quality Metrics")
 if not quality_data.empty:
     quality_data["date"] = pd.to_datetime(quality_data["date"])
+    quality_data = quality_data[quality_data["city"].isin(selected_cities)]
     st.write("Quality metrics over time (missing values, outliers, freshness):")
-    st.dataframe(quality_data[["city", "date", "missing_values", "outliers", "freshness"]])
+    st.dataframe(
+        quality_data[["city", "date", "missing_values", "outliers", "freshness"]].style.set_properties(**{
+            'text-align': 'left',
+            'font-size': '12pt',
+            'border': '1px solid #ddd',
+            'padding': '5px'
+        }).set_table_styles([
+            {'selector': 'th', 'props': [('text-align', 'left'), ('font-size', '12pt'), ('border', '1px solid #ddd'), ('padding', '5px')]}
+        ]),
+        use_container_width=True
+    )
 else:
     st.write("No quality data available.")
+    logger.warning("No quality data available")

@@ -7,6 +7,7 @@ import requests
 import yaml
 from dotenv import load_dotenv
 import time
+import argparse
 
 # Configure logging
 logging.basicConfig(
@@ -99,9 +100,9 @@ class DataFetcher:
             logger.error(f"Failed to save {source} data for {city} to {filename}: {str(e)}")
 
     def fetch_daily_data(self, date=None):
-        """Fetch and save data for a single day (default: fixed historical date for testing)."""
+        """Fetch and save data for a single day (default: today)."""
         if date is None:
-            date = "2023-08-12"  # Known good date for EIA
+            date = datetime.now().strftime("%Y-%m-%d")
         for city in self.cities:
             city_name = city["name"].replace(" ", "_")
             station_id = city["noaa_station_id"]
@@ -117,9 +118,12 @@ class DataFetcher:
             
             time.sleep(1)
 
-    def fetch_historical_data(self, days=90):
-        """Fetch 90 days of historical data for all cities."""
-        end_date = datetime.strptime("2023-08-12", "%Y-%m-%d").date()
+    def fetch_historical_data(self, days=90, end_date=None):
+        """Fetch historical data for all cities (default: 90 days ending today)."""
+        if end_date is None:
+            end_date = datetime.now().date()
+        else:
+            end_date = datetime.strptime(end_date, "%Y-%m-%d").date()
         start_date = (end_date - timedelta(days=days)).strftime("%Y-%m-%d")
         end_date = end_date.strftime("%Y-%m-%d")
         
@@ -139,6 +143,11 @@ class DataFetcher:
             time.sleep(1)
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Fetch NOAA and EIA data")
+    parser.add_argument("--date", default=datetime.now().strftime("%Y-%m-%d"), help="Date in YYYY-MM-DD")
+    parser.add_argument("--days", type=int, default=90, help="Number of days for historical data")
+    args = parser.parse_args()
+    
     fetcher = DataFetcher()
-    fetcher.fetch_daily_data()
-    fetcher.fetch_historical_data(days=90)
+    fetcher.fetch_daily_data(date=args.date)
+    fetcher.fetch_historical_data(days=args.days, end_date=args.date)
