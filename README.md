@@ -20,25 +20,25 @@ Energy utilities lose millions due to inaccurate demand forecasting. By integrat
 - **Configuration**: `config.yaml` for easy city and API endpoint updates.
 
 ## Project Structure
-project1-energy-analysis/
-├── config/
-│   └── config.yaml        # API endpoints and city configurations
-├── data/
-│   ├── raw/              # Raw JSON data from APIs
-│   └── processed/        # Processed CSV data and quality reports
-├── dashboards/
-│   └── app.py            # Streamlit dashboard
-├── logs/
-│   └── pipeline.log      # Pipeline logs
-├── src/
-│   ├── data_fetcher.py   # Fetches NOAA and EIA data
-│   └── data_processor.py # Processes data into CSVs
-├── tests/
-│   └── test_pipeline.py  # Unit tests (TBD)
-├── .env                  # Environment variables (API keys)
-├── requirements.txt      # Python dependencies
-├── README.md             # This file
-└── AI_USAGE.md           # AI assistance documentation
+- energy-analysis/
+    ├── config/
+    │   └── config.yaml        # API endpoints and city configurations
+    ├── data/
+    │   ├── raw/              # Raw JSON data from APIs
+    │   └── processed/        # Processed CSV data and quality reports
+    ├── dashboards/
+    │   └── app.py            # Streamlit dashboard
+    ├── logs/
+    │   └── pipeline.log      # Pipeline logs
+    ├── src/
+    │   ├── data_fetcher.py   # Fetches NOAA and EIA data
+    │   └── data_processor.py # Processes data into CSVs
+    ├── tests/
+    │   └── test_pipeline.py  # Unit tests (TBD)
+    ├── .env                  # Environment variables (API keys)
+    ├── requirements.txt      # Python dependencies
+    ├── README.md             # This file
+    └── AI_USAGE.md           # AI assistance documentation
 
 
 ## Prerequisites

@@ -4,6 +4,6 @@ __pycache__/
 *.pyo
 *.pyd
 .env
-config/config.yaml  # We'll use this for keys
+config/config.yaml 
 data/
 logs/

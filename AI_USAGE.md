@@ -12,7 +12,7 @@ This project used Grok, created by xAI, to assist with development, debugging, a
 - "Create a Streamlit dashboard with a map, time series, correlation plot, heatmap, and data quality table."
 - "Fix missing New York marker in dashboard map for 2025-08-23."
 - "Debug run_pipeline.sh error: data_processor.py: argument --date: expected one argument."
-- "Set Streamlit dashboard default date to yesterday instead of 2025-08-13."
+- "Set Streamlit dashboard default date to a generic date and not hardcoded."
 
 ## AI Contributions
 1. **Project Setup**:
@@ -78,7 +78,7 @@ This project used Grok, created by xAI, to assist with development, debugging, a
 ## Time Saved Estimate
 - **Setup and Coding**: ~10 hours saved by generating initial scripts and structure.
 - **Debugging**: ~6 hours saved by diagnosing errors (e.g., API parameters, `pd.cut`, `run_pipeline.sh` typo, New York marker).
-- **Documentation**: ~3 hours saved by drafting `README.md`, `AI_USAGE.md`, and video script.
+- **Documentation**: ~3 hours saved by drafting `README.md` and `AI_USAGE.md`.
 - **Total**: ~19 hours, allowing focus on validation and refinement.
 
 ## Lessons Learned
